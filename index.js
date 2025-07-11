@@ -1,0 +1,75 @@
+// Load environment variables from .env file
+require("dotenv").config();
+
+const express = require("express");
+const cors = require("cors");
+const jwt = require("jsonwebtoken");
+const admin = require("firebase-admin");
+const { MongoClient } = require("mongodb");
+const fs = require("fs");
+const path = require("path");
+
+// Firebase Admin SDK setup
+const serviceAccount = require("./serviceAccountKey.json");
+
+admin.initializeApp({
+  credential: admin.credential.cert(serviceAccount),
+});
+
+// JWT secret from .env or fallback (not recommended for production fallback)
+const JWT_SECRET = process.env.JWT_SECRET || "fallback-dev-secret";
+
+// MongoDB Atlas setup
+const uri = process.env.MONGODB_URI;
+const client = new MongoClient(uri);
+let db;
+
+const app = express();
+const port = process.env.PORT || 5000;
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+
+// Connect to MongoDB and start server
+async function run() {
+  try {
+    await client.connect();
+    db = client.db("bloodBridgeDB"); // your DB name
+    console.log("MongoDB Connected");
+
+    // protected route using Firebase JWT
+    app.get("/api/protected", async (req, res) => {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ error: "Unauthorized" });
+      }
+
+      const token = authHeader.split(" ")[1];
+
+      try {
+        const decodedToken = await admin.auth().verifyIdToken(token);
+        res.status(200).json({ message: "Authorized", user: decodedToken });
+      } catch (error) {
+        console.error("JWT verification failed", error);
+        res.status(403).json({ error: "Forbidden" });
+      }
+    });
+
+    // JWT issuing route 
+    app.post("/jwt", async (req, res) => {
+      const { uid, email } = req.body;
+      const token = jwt.sign({ uid, email }, JWT_SECRET, { expiresIn: "7d" });
+      res.json({ token });
+    });
+
+    // Start server
+    app.listen(port, () => {
+      console.log(`Server running at http://localhost:${port}`);
+    });
+  } catch (err) {
+    console.error("Failed to connect to MongoDB", err);
+  }
+}
+
+run();
