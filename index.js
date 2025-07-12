@@ -61,10 +61,20 @@ async function run() {
 
     // JWT issuing route 
     app.post("/jwt", async (req, res) => {
-      const { uid, email } = req.body;
-      const token = jwt.sign({ uid, email }, JWT_SECRET, { expiresIn: "7d" });
-      res.json({ token });
-    });
+  const { token } = req.body;
+  try {
+    const decoded = await admin.auth().verifyIdToken(token);
+    const customToken = jwt.sign(
+      { uid: decoded.uid, email: decoded.email },
+      JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+    res.json({ token: customToken });
+  } catch (err) {
+    console.error("Token verification failed", err);
+    res.status(403).json({ message: "Invalid token" });
+  }
+});
 
     // Save user to MongoDB
     app.post("/users", async (req, res) => {
@@ -84,6 +94,19 @@ async function run() {
             res.status(500).json({ message: "Server error" });
         }
         });
+
+        app.get("/users/:email", async (req, res) => {
+        const email = req.params.email;
+        const usersCollection = db.collection("users");
+        const user = await usersCollection.findOne({ email });
+
+        if (!user) {
+            return res.status(404).json({ message: "User not found" });
+        }
+
+        res.status(200).json(user);
+        });
+
 
 
     // Start server
