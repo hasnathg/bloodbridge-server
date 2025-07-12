@@ -30,6 +30,44 @@ const port = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json());
 
+
+const verifyFirebaseToken = async (req, res, next) => {
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+
+  const token = authHeader.split(" ")[1];
+
+  try {
+    const decoded = await admin.auth().verifyIdToken(token);
+    req.decodedUser = decoded; // Store user info on request object
+    next();
+  } catch (err) {
+    console.error("JWT verification failed:", err);
+    res.status(403).json({ error: "Forbidden" });
+  }
+};
+
+
+    // JWT issuing route 
+    app.post("/jwt", async (req, res) => {
+  const { token } = req.body;
+  try {
+    const decoded = await admin.auth().verifyIdToken(token);
+    const customToken = jwt.sign(
+      { uid: decoded.uid, email: decoded.email },
+      JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+    res.json({ token: customToken });
+  } catch (err) {
+    console.error("Token verification failed", err);
+    res.status(403).json({ message: "Invalid token" });
+  }
+});
+
 // Connect to MongoDB and start server
 async function run() {
   try {
@@ -59,22 +97,7 @@ async function run() {
       }
     });
 
-    // JWT issuing route 
-    app.post("/jwt", async (req, res) => {
-  const { token } = req.body;
-  try {
-    const decoded = await admin.auth().verifyIdToken(token);
-    const customToken = jwt.sign(
-      { uid: decoded.uid, email: decoded.email },
-      JWT_SECRET,
-      { expiresIn: "7d" }
-    );
-    res.json({ token: customToken });
-  } catch (err) {
-    console.error("Token verification failed", err);
-    res.status(403).json({ message: "Invalid token" });
-  }
-});
+    
 
     // Save user to MongoDB
     app.post("/users", async (req, res) => {
@@ -107,6 +130,25 @@ async function run() {
         res.status(200).json(user);
         });
 
+        app.get("/donations", verifyFirebaseToken, async (req, res) => {
+  const email = req.query.email;
+  const status = req.query.status; 
+  const limit = parseInt(req.query.limit) || 0;
+
+  if (email !== req.decodedUser.email) {
+    return res.status(403).json({ error: "Access denied" });
+  }
+
+  const query = { requesterEmail: email };
+  if (status) query.status = status;
+
+  const donationsCollection = db.collection("donations");
+
+  const cursor = donationsCollection.find(query).sort({ donationDate: -1 });
+  const donations = limit ? await cursor.limit(limit).toArray() : await cursor.toArray();
+
+  res.status(200).json(donations);
+});
 
 
     // Start server
