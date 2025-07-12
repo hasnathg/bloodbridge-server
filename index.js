@@ -1,11 +1,10 @@
-// Load environment variables from .env file
 require("dotenv").config();
 
 const express = require("express");
 const cors = require("cors");
 const jwt = require("jsonwebtoken");
 const admin = require("firebase-admin");
-const { MongoClient } = require("mongodb");
+const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const fs = require("fs");
 const path = require("path");
 
@@ -16,7 +15,7 @@ admin.initializeApp({
   credential: admin.credential.cert(serviceAccount),
 });
 
-// JWT secret from .env or fallback (not recommended for production fallback)
+// JWT secret from .env or fallback 
 const JWT_SECRET = process.env.JWT_SECRET || "fallback-dev-secret";
 
 // MongoDB Atlas setup
@@ -35,8 +34,12 @@ app.use(express.json());
 async function run() {
   try {
     await client.connect();
-    db = client.db("bloodBridgeDB"); // your DB name
+    db = client.db("bloodBridgeDB"); 
     console.log("MongoDB Connected");
+
+    app.get("/", (req, res) => {
+    res.send("BloodBridge API is running.");
+    });
 
     // protected route using Firebase JWT
     app.get("/api/protected", async (req, res) => {
@@ -62,6 +65,26 @@ async function run() {
       const token = jwt.sign({ uid, email }, JWT_SECRET, { expiresIn: "7d" });
       res.json({ token });
     });
+
+    // Save user to MongoDB
+    app.post("/users", async (req, res) => {
+        try {
+            const user = req.body;
+            const usersCollection = db.collection("users");
+
+            const existingUser = await usersCollection.findOne({ email: user.email });
+            if (existingUser) {
+            return res.status(409).json({ message: "User already exists" });
+            }
+
+            const result = await usersCollection.insertOne(user);
+            res.status(201).json({ message: "User created", insertedId: result.insertedId });
+        } catch (error) {
+            console.error("Error saving user:", error);
+            res.status(500).json({ message: "Server error" });
+        }
+        });
+
 
     // Start server
     app.listen(port, () => {
