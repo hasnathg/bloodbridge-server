@@ -130,7 +130,7 @@ async function run() {
         res.status(200).json(user);
         });
 
-        app.get("/donations", verifyFirebaseToken, async (req, res) => {
+  app.get("/donations", verifyFirebaseToken, async (req, res) => {
   const email = req.query.email;
   const status = req.query.status; 
   const limit = parseInt(req.query.limit) || 0;
@@ -149,6 +149,30 @@ async function run() {
 
   res.status(200).json(donations);
 });
+
+// Create Donation Request 
+app.post("/donations", verifyFirebaseToken, async (req, res) => {
+  try {
+    const donationsCollection = db.collection("donations");
+    const usersCollection = db.collection("users");
+
+    const donation = req.body;
+
+    
+    const user = await usersCollection.findOne({ email: donation.requesterEmail });
+
+    if (!user || user.status === "blocked") {
+      return res.status(403).json({ error: "Access denied. You are blocked." });
+    }
+
+    const result = await donationsCollection.insertOne(donation);
+    res.status(201).json({ message: "Donation request created", insertedId: result.insertedId });
+  } catch (err) {
+    console.error("Failed to create donation:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
 
 
     // Start server
