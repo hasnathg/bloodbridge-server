@@ -140,15 +140,17 @@ async function run() {
   }
 
   const query = { requesterEmail: email };
-  if (status) query.status = status;
+  if (status) {query.status = status};
 
   const donationsCollection = db.collection("donations");
 
-  const cursor = donationsCollection.find(query).sort({ donationDate: -1 });
+  const cursor = donationsCollection.find(query).sort({ createdAt: -1 });
   const donations = limit ? await cursor.limit(limit).toArray() : await cursor.toArray();
 
   res.status(200).json(donations);
 });
+
+
 
 // Create Donation Request 
 app.post("/donations", verifyFirebaseToken, async (req, res) => {
@@ -158,7 +160,7 @@ app.post("/donations", verifyFirebaseToken, async (req, res) => {
 
     const donation = req.body;
 
-    
+
     const user = await usersCollection.findOne({ email: donation.requesterEmail });
 
     if (!user || user.status === "blocked") {
@@ -171,6 +173,87 @@ app.post("/donations", verifyFirebaseToken, async (req, res) => {
     console.error("Failed to create donation:", err);
     res.status(500).json({ error: "Server error" });
   }
+});
+
+// Get single donation request
+app.get("/donations/:id", verifyFirebaseToken, async (req, res) => {
+  const id = req.params.id;
+  const donationsCollection = db.collection("donations");
+
+  try {
+    const donation = await donationsCollection.findOne({ _id: new ObjectId(id) });
+    if (!donation) {
+      return res.status(404).json({ error: "Donation request not found" });
+    }
+    res.status(200).json(donation);
+  } catch (err) {
+    console.error("Error fetching donation:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+// Update donation request
+app.put("/donations/:id", verifyFirebaseToken, async (req, res) => {
+  const id = req.params.id;
+  const updateData = req.body;
+  
+
+  try {
+    const donationsCollection = db.collection("donations");
+    const result = await donationsCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: updateData }
+    );
+
+    if (result.modifiedCount === 1) {
+      res.status(200).json({ message: "Donation request updated" });
+    } else {
+      res.status(404).json({ message: "Donation not found or not modified" });
+    }
+  } catch (err) {
+    console.error("Update donation error:", err.message);
+    res.status(500).json({ message: "Internal Server Error" });
+  }
+});
+
+app.patch("/donations/:id/status", verifyFirebaseToken, async (req, res) => {
+  try {
+    const id = req.params.id;
+    const { status, donorName, donorEmail } = req.body;
+
+    const donationsCollection = db.collection("donations");
+
+    const result = await donationsCollection.updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          status,
+          donorName,
+          donorEmail,
+        },
+      }
+    );
+
+    if (result.modifiedCount === 0) {
+      return res.status(404).json({ message: "Donation not updated" });
+    }
+
+    res.json({ message: "Donation updated" });
+  } catch (err) {
+    console.error("Update error:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+
+
+// DELETE a donation
+app.delete("/donations/:id", verifyFirebaseToken, async (req, res) => {
+  const { id } = req.params;
+  const result = await db
+    .collection("donations")
+    .deleteOne({ _id: new ObjectId(id) });
+  res.status(200).json({ deleted: result.deletedCount > 0 });
 });
 
 
