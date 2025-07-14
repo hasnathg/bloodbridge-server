@@ -283,6 +283,48 @@ app.delete("/donations/:id", verifyFirebaseToken, async (req, res) => {
   res.status(200).json({ deleted: result.deletedCount > 0 });
 });
 
+const blogsCollection = db.collection("blogs");
+
+app.get("/blogs", verifyFirebaseToken, async (req, res) => {
+  try {
+    const { status } = req.query;
+    const query = status ? { status } : {};
+
+    const blogs = await db
+      .collection("blogs")
+      .find(query)
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    res.status(200).json(blogs);
+  } catch (err) {
+    console.error("Error fetching blogs:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+app.post("/blogs", verifyFirebaseToken, async (req, res) => {
+  try {
+    const { title, thumbnail, content } = req.body;
+
+    const newBlog = {
+      title,
+      thumbnail,
+      content,
+      status: "draft", // default
+      authorEmail: req.decodedUser.email,
+      createdAt: new Date(),
+    };
+
+    const result = await blogsCollection.insertOne(newBlog);
+
+    res.status(201).json({ message: "Blog created", id: result.insertedId });
+  } catch (err) {
+    console.error("Error creating blog:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
 
 
     // Start server
