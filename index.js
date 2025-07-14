@@ -283,25 +283,56 @@ app.delete("/donations/:id", verifyFirebaseToken, async (req, res) => {
   res.status(200).json({ deleted: result.deletedCount > 0 });
 });
 
+
 const blogsCollection = db.collection("blogs");
 
-app.get("/blogs", verifyFirebaseToken, async (req, res) => {
+app.get("/blogs", async (req, res) => {
   try {
-    const { status } = req.query;
-    const query = status ? { status } : {};
+    const { status, search, page = 1, limit = 6 } = req.query;
+    const query = {};
+    if (status) query.status = status;
+    if (search) {
+  query.$or = [
+    { title: { $regex: search, $options: "i" } },
+    { content: { $regex: search, $options: "i" } }
+  ];
+}
 
-    const blogs = await db
-      .collection("blogs")
+    const total = await blogsCollection.countDocuments(query);
+
+    const blogs = await blogsCollection
       .find(query)
       .sort({ createdAt: -1 })
+      .skip((parseInt(page) - 1) * parseInt(limit))
+      .limit(parseInt(limit))
       .toArray();
 
-    res.status(200).json(blogs);
+    res.status(200).json({ data: blogs, total });
   } catch (err) {
     console.error("Error fetching blogs:", err);
     res.status(500).json({ error: "Server error" });
   }
 });
+
+
+app.get("/blogs/:id", async (req, res) => {
+  try {
+    const blog = await db
+      .collection("blogs")
+      .findOne({ _id: new ObjectId(req.params.id) });
+
+    if (!blog) {
+      return res.status(404).json({ error: "Blog not found" });
+    }
+
+    res.status(200).json(blog);
+  } catch (err) {
+    console.error("Error fetching blog details:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+
 
 app.post("/blogs", verifyFirebaseToken, async (req, res) => {
   try {
@@ -337,6 +368,11 @@ app.patch("/blogs/:id/status", verifyFirebaseToken, async (req, res) => {
     if (!user || user.role !== "admin") {
       return res.status(403).json({ error: "Forbidden: Admins only" });
     }
+
+    const validStatuses = ["draft", "published"];
+if (!validStatuses.includes(status)) {
+  return res.status(400).json({ error: "Invalid status value" });
+}
 
     const result = await blogsCollection.updateOne(
       { _id: new ObjectId(id) },
