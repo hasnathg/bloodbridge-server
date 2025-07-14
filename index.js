@@ -130,10 +130,12 @@ async function run() {
         res.status(200).json(user);
         });
 
-  app.get("/donations", verifyFirebaseToken, async (req, res) => {
+  app.get("/donations", verifyFirebaseToken, async (req, res) =>  { 
+  try{
   const email = req.query.email;
   const status = req.query.status; 
-  const limit = parseInt(req.query.limit) || 0;
+  const page = parseInt(req.query.page) || 1;
+  const limit = parseInt(req.query.limit) || 5;
 
   if (email !== req.decodedUser.email) {
     return res.status(403).json({ error: "Access denied" });
@@ -144,10 +146,26 @@ async function run() {
 
   const donationsCollection = db.collection("donations");
 
-  const cursor = donationsCollection.find(query).sort({ createdAt: -1 });
-  const donations = limit ? await cursor.limit(limit).toArray() : await cursor.toArray();
+    const totalCount = await donationsCollection.countDocuments(query);
+    const totalPages = Math.ceil(totalCount / limit);
 
-  res.status(200).json(donations);
+     const donations = await donationsCollection
+      .find(query)
+      .sort({ donationDate: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .toArray();
+
+      res.status(200).json({
+      donations,
+      totalCount,
+      totalPages,
+      currentPage: page,
+    });
+   } catch (err) {
+    console.error("Error in /donations pagination:", err);
+    res.status(500).json({ error: "Server error" });
+  }
 });
 
 
