@@ -130,44 +130,53 @@ async function run() {
         res.status(200).json(user);
         });
 
-  app.get("/donations", verifyFirebaseToken, async (req, res) =>  { 
-  try{
-  const email = req.query.email;
-  const status = req.query.status; 
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 5;
-
-  if (email !== req.decodedUser.email) {
-    return res.status(403).json({ error: "Access denied" });
-  }
-
-  const query = { requesterEmail: email };
-  if (status) {query.status = status};
-
-  const donationsCollection = db.collection("donations");
-
-    const totalCount = await donationsCollection.countDocuments(query);
-    const totalPages = Math.ceil(totalCount / limit);
-
-     const donations = await donationsCollection
-      .find(query)
-      .sort({ donationDate: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .toArray();
-
-      res.status(200).json({
-      donations,
-      totalCount,
-      totalPages,
-      currentPage: page,
-    });
-   } catch (err) {
-    console.error("Error in /donations pagination:", err);
+        app.patch("/users/:email", verifyFirebaseToken, async (req, res) => {
+  const email = req.params.email;
+  const updateData = req.body;
+  try {
+    const usersCollection = db.collection("users");
+    const result = await usersCollection.updateOne(
+      { email },
+      { $set: updateData }
+    );
+    res.status(200).json({ message: "User updated" });
+  } catch (err) {
+    console.error("Error updating user:", err);
     res.status(500).json({ error: "Server error" });
   }
 });
 
+
+  app.get("/donations", verifyFirebaseToken, async (req, res) =>  { 
+  try{
+  const { email, status, limit, page } = req.query;
+    const query = {};
+
+  if (email) query.requesterEmail = email;
+    if (status) query.status = status;
+
+    const limitNum = parseInt(limit) || 10;
+    const pageNum = parseInt(page) || 1;
+    const skip = (pageNum - 1) * limitNum;
+
+  const donationsCollection = db.collection("donations");
+
+    const totalCount = await donationsCollection.countDocuments(query);
+     const cursor = donationsCollection.find(query).sort({ createdAt: -1 });
+
+     const donations = await cursor.skip(skip).limit(limitNum).toArray();
+
+      res.json({
+      data: donations,
+      total: totalCount,
+      page: pageNum,
+      limit: limitNum,
+    });
+  } catch (err) {
+    console.error("Error fetching donations:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
 
 
 // Create Donation Request 
