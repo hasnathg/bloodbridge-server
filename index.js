@@ -325,6 +325,62 @@ app.post("/blogs", verifyFirebaseToken, async (req, res) => {
   }
 });
 
+app.patch("/blogs/:id/status", verifyFirebaseToken, async (req, res) => {
+  try {
+    const blogsCollection = db.collection("blogs");
+    const usersCollection = db.collection("users");
+    const { id } = req.params;
+    const { status } = req.body;
+
+    // Get current user
+    const user = await usersCollection.findOne({ email: req.decodedUser.email });
+    if (!user || user.role !== "admin") {
+      return res.status(403).json({ error: "Forbidden: Admins only" });
+    }
+
+    const result = await blogsCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { status } }
+    );
+
+    if (result.modifiedCount === 0) {
+      return res.status(404).json({ error: "Blog not found or not updated" });
+    }
+
+    res.json({ message: "Blog status updated", modifiedCount: result.modifiedCount });
+  } catch (err) {
+    console.error("PATCH blog status error:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+
+app.delete("/blogs/:id", verifyFirebaseToken, async (req, res) => {
+  try {
+    const blogsCollection = db.collection("blogs");
+    const usersCollection = db.collection("users");
+    const { id } = req.params;
+
+    // Check role
+    const user = await usersCollection.findOne({ email: req.decodedUser.email });
+    if (!user || user.role !== "admin") {
+      return res.status(403).json({ error: "Forbidden: Admins only" });
+    }
+
+    const result = await blogsCollection.deleteOne({ _id: new ObjectId(id) });
+
+    if (result.deletedCount === 0) {
+      return res.status(404).json({ error: "Blog not found or already deleted" });
+    }
+
+    res.json({ message: "Blog deleted", deletedCount: result.deletedCount });
+  } catch (err) {
+    console.error("DELETE blog error:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+
 
 
     // Start server
