@@ -118,6 +118,42 @@ async function run() {
         }
         });
 
+
+        // Get all users with pagination and filter
+  app.get("/users", verifyFirebaseToken, async (req, res) => {
+   try {
+    const usersCollection = db.collection("users");
+    const { status, page = 1, limit = 10 } = req.query;
+
+    const query = {};
+    if (status && status !== "all") {
+      query.status = status;
+    }
+
+    const pageNum = parseInt(page);
+    const limitNum = parseInt(limit);
+    const skip = (pageNum - 1) * limitNum;
+
+    const total = await usersCollection.countDocuments(query);
+    const users = await usersCollection
+      .find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limitNum)
+      .toArray();
+
+    res.json({
+      data: users,
+      total,
+      page: pageNum,
+      limit: limitNum,
+    });
+  } catch (err) {
+    console.error("Error fetching users:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
         app.get("/users/:email", async (req, res) => {
         const email = req.params.email;
         const usersCollection = db.collection("users");
@@ -130,7 +166,10 @@ async function run() {
         res.status(200).json(user);
         });
 
-        app.patch("/users/:email", verifyFirebaseToken, async (req, res) => {
+
+        
+
+  app.patch("/users/:email", verifyFirebaseToken, async (req, res) => {
   const email = req.params.email;
   const updateData = req.body;
   try {
@@ -142,6 +181,65 @@ async function run() {
     res.status(200).json({ message: "User updated" });
   } catch (err) {
     console.error("Error updating user:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+
+//  Update user status (block/unblock)
+app.patch("/users/:email/status", verifyFirebaseToken, async (req, res) => {
+  try {
+    const usersCollection = db.collection("users");
+    const admins = await usersCollection.findOne({ email: req.decodedUser.email });
+
+    if (!admins || admins.role !== "admin") {
+      return res.status(403).json({ error: "Forbidden: Admins only" });
+    }
+
+    const email = req.params.email;
+    const { status } = req.body;
+
+    const result = await usersCollection.updateOne(
+      { email },
+      { $set: { status } }
+    );
+
+    if (result.modifiedCount === 0) {
+      return res.status(404).json({ message: "User not found or unchanged" });
+    }
+
+    res.json({ message: "Status updated" });
+  } catch (err) {
+    console.error("Error updating status:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+//  Update user role 
+app.patch("/users/:email/role", verifyFirebaseToken, async (req, res) => {
+  try {
+    const usersCollection = db.collection("users");
+    const admins = await usersCollection.findOne({ email: req.decodedUser.email });
+
+    if (!admins || admins.role !== "admin") {
+      return res.status(403).json({ error: "Forbidden: Admins only" });
+    }
+
+    const email = req.params.email;
+    const { role } = req.body;
+
+    const result = await usersCollection.updateOne(
+      { email },
+      { $set: { role } }
+    );
+
+    if (result.modifiedCount === 0) {
+      return res.status(404).json({ message: "User not found or unchanged" });
+    }
+
+    res.json({ message: "Role updated" });
+  } catch (err) {
+    console.error("Error updating role:", err);
     res.status(500).json({ error: "Server error" });
   }
 });
