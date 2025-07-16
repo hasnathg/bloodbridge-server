@@ -1,5 +1,7 @@
 require("dotenv").config();
 
+const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+
 const express = require("express");
 const cors = require("cors");
 const jwt = require("jsonwebtoken");
@@ -513,6 +515,37 @@ app.delete("/blogs/:id", verifyFirebaseToken, async (req, res) => {
     res.status(500).json({ error: "Server error" });
   }
 });
+
+// Create Payment Intent
+app.post("/create-payment-intent", verifyFirebaseToken, async (req, res) => {
+  try {
+    const { amount } = req.body; // in USD
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount: amount * 100, // convert to cents
+      currency: "usd",
+      automatic_payment_methods: { enabled: true },
+    });
+    res.send({ clientSecret: paymentIntent.client_secret });
+  } catch (err) {
+    console.error("Stripe error:", err);
+    res.status(500).json({ error: "Payment failed" });
+  }
+});
+
+// Store fund details
+app.post("/funds", verifyFirebaseToken, async (req, res) => {
+  try {
+    const fundData = req.body;
+    fundData.createdAt = new Date();
+
+    const result = await db.collection("funds").insertOne(fundData);
+    res.status(201).json({ message: "Funding saved", id: result.insertedId });
+  } catch (err) {
+    console.error("Error saving fund:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
 
 
 
