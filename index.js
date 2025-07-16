@@ -520,6 +520,9 @@ app.delete("/blogs/:id", verifyFirebaseToken, async (req, res) => {
 app.post("/create-payment-intent", verifyFirebaseToken, async (req, res) => {
   try {
     const { amount } = req.body; // in USD
+     if (!amount || amount <= 0) {
+      return res.status(400).json({ error: "Invalid amount" });
+    }
     const paymentIntent = await stripe.paymentIntents.create({
       amount: amount * 100, // convert to cents
       currency: "usd",
@@ -535,13 +538,118 @@ app.post("/create-payment-intent", verifyFirebaseToken, async (req, res) => {
 // Store fund details
 app.post("/funds", verifyFirebaseToken, async (req, res) => {
   try {
-    const fundData = req.body;
-    fundData.createdAt = new Date();
+    const usersCollection = db.collection("users");
+    const currentUser = await usersCollection.findOne({ email: req.decodedUser.email });
+
+    const { amount, paymentId } = req.body;
+    if (!amount || !paymentId) {
+      return res.status(400).json({ error: "Missing data" });
+    }
+    const fundData = {
+      name: currentUser.name,
+      email: currentUser.email,
+      amount,
+      paymentId,
+      createdAt: new Date(),
+    };
 
     const result = await db.collection("funds").insertOne(fundData);
     res.status(201).json({ message: "Funding saved", id: result.insertedId });
   } catch (err) {
     console.error("Error saving fund:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+// Fetch funds with role-based access
+app.get("/funds", verifyFirebaseToken, async (req, res) => {
+  try {
+    const { page = 1, limit = 10 } = req.query;
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+
+    const usersCollection = db.collection("users");
+    const currentUser = await usersCollection.findOne({ email: req.decodedUser.email });
+
+    const query =
+      currentUser.role === "admin" || currentUser.role === "volunteer"
+        ? {}
+        : { email: req.decodedUser.email };
+
+    const total = await db.collection("funds").countDocuments(query);
+
+    const funds = await db
+      .collection("funds")
+      .find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .toArray();
+
+    res.json({ data: funds, total });
+  } catch (err) {
+    console.error("Error fetching funds:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+//  Total funds for dashboard stats
+app.get("/funds/total", async (req, res) => {
+  try {
+    const result = await db
+      .collection("funds")
+      .aggregate([{ $group: { _id: null, total: { $sum: "$amount" } } }])
+      .toArray();
+
+    res.json({ total: result[0]?.total || 0 });
+  } catch (err) {
+    console.error("Error calculating total funds:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+
+//  Fetch funds with role-based access
+app.get("/funds", verifyFirebaseToken, async (req, res) => {
+  try {
+    const { page = 1, limit = 10 } = req.query;
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+
+    const usersCollection = db.collection("users");
+    const currentUser = await usersCollection.findOne({ email: req.decodedUser.email });
+
+    const query =
+      currentUser.role === "admin" || currentUser.role === "volunteer"
+        ? {}
+        : { email: req.decodedUser.email };
+
+    const total = await db.collection("funds").countDocuments(query);
+
+    const funds = await db
+      .collection("funds")
+      .find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .toArray();
+
+    res.json({ data: funds, total });
+  } catch (err) {
+    console.error("Error fetching funds:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+//  Total funds for dashboard stats
+app.get("/funds/total", async (req, res) => {
+  try {
+    const result = await db
+      .collection("funds")
+      .aggregate([{ $group: { _id: null, total: { $sum: "$amount" } } }])
+      .toArray();
+
+    res.json({ total: result[0]?.total || 0 });
+  } catch (err) {
+    console.error("Error calculating total funds:", err);
     res.status(500).json({ error: "Server error" });
   }
 });
