@@ -83,7 +83,7 @@ async function run() {
   try {
     await client.connect();
     db = client.db("bloodBridgeDB");
-    console.log("✅ MongoDB Connected");
+    console.log(" MongoDB Connected");
 
     const usersCollection = db.collection("users");
     const donationsCollection = db.collection("donations");
@@ -274,12 +274,66 @@ app.post("/funds", verifyFirebaseToken, async (req, res) => {
       res.json({ totalUsers, totalDonations, totalFunds });
     });
 
+
+//  Donations Stats by Status (for Pie Chart)
+app.get("/donations/stats", verifyFirebaseToken, async (req, res) => {
+  try {
+    const currentUser = await db.collection("users").findOne({ email: req.decodedUser.email });
+    if (!currentUser || (currentUser.role !== "admin" && currentUser.role !== "volunteer")) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+
+    const stats = await db.collection("donations").aggregate([
+      {
+        $group: {
+          _id: "$status",
+          count: { $sum: 1 }
+        }
+      }
+    ]).toArray();
+
+    res.json(stats);
+  } catch (err) {
+    console.error("Error in /donations/stats:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+//  Funds Stats by Month (for Line Chart)
+app.get("/funds/stats", verifyFirebaseToken, async (req, res) => {
+  try {
+    const currentUser = await db.collection("users").findOne({ email: req.decodedUser.email });
+    if (!currentUser || (currentUser.role !== "admin" && currentUser.role !== "volunteer")) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+
+    const stats = await db.collection("funds").aggregate([
+      {
+        $group: {
+          _id: {
+            year: { $year: "$createdAt" },
+            month: { $month: "$createdAt" }
+          },
+          totalAmount: { $sum: "$amount" }
+        }
+      },
+      { $sort: { "_id.year": 1, "_id.month": 1 } }
+    ]).toArray();
+
+    res.json(stats);
+  } catch (err) {
+    console.error("Error in /funds/stats:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+
     //  Start Server
     app.listen(port, () => {
-      console.log(`✅ Server running at http://localhost:${port}`);
+      console.log(` Server running at http://localhost:${port}`);
     });
   } catch (err) {
-    console.error("❌ DB connection failed", err);
+    console.error(" DB connection failed", err);
   }
 }
 
