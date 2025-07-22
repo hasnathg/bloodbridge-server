@@ -59,7 +59,7 @@ const verifyAdmin = async (req, res, next) => {
 
 //  API Routes
 app.get("/", (req, res) => {
-  res.send("✅ BloodBridge API is running...");
+  res.send(" BloodBridge API is running...");
 });
 
 //  JWT issuing route
@@ -106,8 +106,15 @@ async function run() {
 
     app.get("/users", verifyFirebaseToken, async (req, res) => {
       try {
-        const { status, page = 1, limit = 10 } = req.query;
-        const query = status && status !== "all" ? { status } : {};
+        const { status, bloodGroup, district, upazila, role, page = 1, limit = 10 } = req.query;
+        const query = {};
+        
+          if (status && status !== "all") query.status = status;
+          if (bloodGroup) query.bloodGroup = bloodGroup;
+          if (district) query.district = district;
+          if (upazila) query.upazila = upazila;
+          if (role) query.role = role;
+
         const skip = (parseInt(page) - 1) * parseInt(limit);
         const total = await usersCollection.countDocuments(query);
         const users = await usersCollection.find(query).sort({ createdAt: -1 }).skip(skip).limit(parseInt(limit)).toArray();
@@ -165,6 +172,80 @@ async function run() {
       res.status(201).json({ message: "Donation request created", id: result.insertedId });
     });
 
+    //  Public route to get all pending donation requests
+app.get("/donations/public", async (req, res) => {
+  try {
+    const { page = 1, limit = 10 } = req.query;
+    const query = { status: "pending" };
+
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const total = await donationsCollection.countDocuments(query);
+
+    const donations = await donationsCollection
+      .find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .toArray();
+
+    res.json({ data: donations, total });
+  } catch (err) {
+    console.error("Error fetching public donations:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+
+
+
+
+app.get("/donations/:id", verifyFirebaseToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // Validate ID
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({ error: "Invalid donation ID" });
+    }
+
+    const donation = await donationsCollection.findOne({ _id: new ObjectId(id) });
+    if (!donation) {
+      return res.status(404).json({ error: "Donation not found" });
+    }
+
+    res.json(donation);
+  } catch (err) {
+    console.error("Error fetching donation details:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+
+
+ // Donations Stats Route
+    app.get("/donations/stats", verifyFirebaseToken, async (req, res) => {
+      try {
+        const user = await usersCollection.findOne({ email: req.decodedUser.email });
+        if (!user || user.role !== "admin") {
+          return res.status(403).json({ error: "Forbidden: Admin access required" });
+        }
+
+        const stats = await donationsCollection.aggregate([
+          { $group: { _id: "$status", count: { $sum: 1 } } }
+        ]).toArray();
+
+        res.json(stats);
+      } catch (err) {
+        console.error("Error in /donations/stats:", err.message);
+        res.status(500).json({ error: "Server error" });
+      }
+    });
+
+
+  
+
+
+
     app.patch("/donations/:id/status", verifyFirebaseToken, async (req, res) => {
       const { id } = req.params;
       const { status, donorName, donorEmail } = req.body;
@@ -175,42 +256,129 @@ async function run() {
       res.json({ message: "Donation status updated" });
     });
 
+    //  Delete donation (admin only)
+app.delete("/donations/:id", verifyFirebaseToken, async (req, res) => {
+  try {
+    const currentUser = await usersCollection.findOne({ email: req.decodedUser.email });
+    if (!currentUser || currentUser.role !== "admin") {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+
+    const { id } = req.params;
+    await donationsCollection.deleteOne({ _id: new ObjectId(id) });
+
+    res.json({ message: "Donation request deleted" });
+  } catch (err) {
+    console.error("Error deleting donation:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
     //  Blogs
-    app.get("/blogs", async (req, res) => {
-      const { status, search, page = 1, limit = 6 } = req.query;
-      const query = {};
-      if (status) query.status = status;
-      if (search) {
-        query.$or = [
-          { title: { $regex: search, $options: "i" } },
-          { content: { $regex: search, $options: "i" } }
-        ];
-      }
-      const total = await blogsCollection.countDocuments(query);
-      const blogs = await blogsCollection.find(query).sort({ createdAt: -1 }).skip((parseInt(page) - 1) * parseInt(limit)).limit(parseInt(limit)).toArray();
-      res.json({ data: blogs, total });
+
+    //  Get All Blogs (with search & pagination)
+app.get("/blogs", async (req, res) => {
+  try {
+    const { status, search, page = 1, limit = 6 } = req.query;
+    const query = {};
+
+    if (status) query.status = status;
+
+    if (search) {
+      query.$or = [
+        { title: { $regex: search, $options: "i" } },
+        { content: { $regex: search, $options: "i" } }
+      ];
+    }
+
+    const total = await blogsCollection.countDocuments(query);
+
+    const blogs = await blogsCollection
+      .find(query)
+      .sort({ createdAt: -1 })
+      .skip((parseInt(page) - 1) * parseInt(limit))
+      .limit(parseInt(limit))
+      .toArray();
+
+    res.json({ data: blogs, total });
+  } catch (err) {
+    console.error("Error fetching blogs:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+//  Get Single Blog by ID
+app.get("/blogs/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const blog = await blogsCollection.findOne({
+      _id: new ObjectId(id),
+      status: "published" // Only show published blogs publicly
     });
 
-    app.post("/blogs", verifyFirebaseToken, async (req, res) => {
-      const { title, thumbnail, content } = req.body;
-      const newBlog = {
-        title, thumbnail, content, status: "draft", authorEmail: req.decodedUser.email, createdAt: new Date()
-      };
-      await blogsCollection.insertOne(newBlog);
-      res.status(201).json({ message: "Blog created" });
-    });
+    if (!blog) {
+      return res.status(404).json({ error: "Blog not found or not published" });
+    }
 
-    app.patch("/blogs/:id/status", verifyFirebaseToken, verifyAdmin, async (req, res) => {
-      const { id } = req.params;
-      const { status } = req.body;
-      await blogsCollection.updateOne({ _id: new ObjectId(id) }, { $set: { status } });
-      res.json({ message: "Blog status updated" });
-    });
+    res.json(blog);
+  } catch (err) {
+    console.error("Error fetching blog details:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
 
-    app.delete("/blogs/:id", verifyFirebaseToken, verifyAdmin, async (req, res) => {
-      await blogsCollection.deleteOne({ _id: new ObjectId(req.params.id) });
-      res.json({ message: "Blog deleted" });
-    });
+//  Create Blog (Admin or Authenticated User)
+app.post("/blogs", verifyFirebaseToken, async (req, res) => {
+  try {
+    const { title, thumbnail, content } = req.body;
+
+    const newBlog = {
+      title,
+      thumbnail,
+      content,
+      status: "draft",
+      authorEmail: req.decodedUser.email,
+      createdAt: new Date()
+    };
+
+    await blogsCollection.insertOne(newBlog);
+
+    res.status(201).json({ message: "Blog created" });
+  } catch (err) {
+    console.error("Error creating blog:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+//  Update Blog Status (Admin Only)
+app.patch("/blogs/:id/status", verifyFirebaseToken, verifyAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    await blogsCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { status } }
+    );
+
+    res.json({ message: "Blog status updated" });
+  } catch (err) {
+    console.error("Error updating blog status:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+//  Delete Blog (Admin Only)
+app.delete("/blogs/:id", verifyFirebaseToken, verifyAdmin, async (req, res) => {
+  try {
+    await blogsCollection.deleteOne({ _id: new ObjectId(req.params.id) });
+    res.json({ message: "Blog deleted" });
+  } catch (err) {
+    console.error("Error deleting blog:", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
 
     //  Funds + Stripe Payment
     app.post("/create-payment-intent", verifyFirebaseToken, async (req, res) => {
@@ -274,30 +442,6 @@ app.post("/funds", verifyFirebaseToken, async (req, res) => {
       res.json({ totalUsers, totalDonations, totalFunds });
     });
 
-
-//  Donations Stats by Status (for Pie Chart)
-app.get("/donations/stats", verifyFirebaseToken, async (req, res) => {
-  try {
-    const currentUser = await db.collection("users").findOne({ email: req.decodedUser.email });
-    if (!currentUser || (currentUser.role !== "admin" && currentUser.role !== "volunteer")) {
-      return res.status(403).json({ error: "Forbidden" });
-    }
-
-    const stats = await db.collection("donations").aggregate([
-      {
-        $group: {
-          _id: "$status",
-          count: { $sum: 1 }
-        }
-      }
-    ]).toArray();
-
-    res.json(stats);
-  } catch (err) {
-    console.error("Error in /donations/stats:", err);
-    res.status(500).json({ error: "Server error" });
-  }
-});
 
 //  Funds Stats by Month (for Line Chart)
 app.get("/funds/stats", verifyFirebaseToken, async (req, res) => {
