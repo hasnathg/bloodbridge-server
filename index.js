@@ -172,11 +172,14 @@ async function run() {
       res.status(201).json({ message: "Donation request created", id: result.insertedId });
     });
 
-    //  Public route to get all pending donation requests
-app.get("/donations/public", async (req, res) => {
+   app.get("/donations/public", async (req, res) => {
   try {
-    const { page = 1, limit = 10 } = req.query;
+    const { bloodGroup, district, upazila, page = 1, limit = 10 } = req.query;
     const query = { status: "pending" };
+
+    if (bloodGroup) query.bloodGroup = bloodGroup;
+    if (district) query.recipientDistrict = district; // stored as name in DB
+    if (upazila) query.recipientUpazila = upazila;
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const total = await donationsCollection.countDocuments(query);
@@ -194,7 +197,6 @@ app.get("/donations/public", async (req, res) => {
     res.status(500).json({ error: "Server error" });
   }
 });
-
 
 
 
@@ -241,12 +243,7 @@ app.get("/donations/:id", verifyFirebaseToken, async (req, res) => {
       }
     });
 
-
-  
-
-
-
-    app.patch("/donations/:id/status", verifyFirebaseToken, async (req, res) => {
+ app.patch("/donations/:id/status", verifyFirebaseToken, async (req, res) => {
       const { id } = req.params;
       const { status, donorName, donorEmail } = req.body;
       await donationsCollection.updateOne(
